@@ -63,6 +63,16 @@ nav button{flex:1;padding:14px;background:none;border:0;font-size:15px;cursor:po
 <button class="primary" onclick="importTasks()">ToDoに取り込む</button>
 <p class="muted" id="importResult"></p></div></section>
 <section id="tab-settings" class="hidden">
+<div class="card"><h3>別端末と同期</h3>
+<p class="muted">Googleアカウントでログインするだけで、スマホとPCで同じデータが使えます。</p>
+<button class="primary" style="font-size:17px;padding:16px" onclick="sbGoogleLogin()">Googleでログインして同期</button>
+<p class="muted" id="sbResult"></p>
+<details><summary class="muted">うまくいかないとき（詳細設定）</summary>
+<label>Supabase URL</label><input id="sbUrl" placeholder="https://xxxx.supabase.co">
+<label>anonキー</label><input id="sbKey" placeholder="eyJ...">
+<label>ログイン用メールアドレス</label><input id="sbEmail" type="email" placeholder="you@example.com">
+<div class="row"><button class="ghost" onclick="sbLogin()">メールでログインリンクを送る</button>
+<button class="ghost" onclick="sbPull()">クラウドから取得</button><button class="ghost" onclick="sbPush()">クラウドへ保存</button></div></details></div>
 <div class="card"><h3>ログイン／プロフィール</h3>
 <p class="muted">プロフィールごとに課題・計画・設定が分かれて保存されます。Googleログインすると、そのアカウント専用のプロフィールになります（データはこのブラウザ内保存。別端末とは同期しません）。</p>
 <button class="primary" onclick="googleLogin()">Googleでログイン</button>
@@ -75,16 +85,7 @@ nav button{flex:1;padding:14px;background:none;border:0;font-size:15px;cursor:po
 <label>デフォルトの勉強時間（分）</label><select id="setDefaultMin"><option>30</option><option>45</option><option>60</option><option selected>90</option><option>120</option><option>150</option><option>180</option></select>
 <label>休憩の長さ</label><select id="setBreak"><option value="short">短め（5分）</option><option value="normal" selected>標準（5〜10分）</option><option value="long">長め（10〜15分）</option></select>
 <button class="primary" onclick="saveSettings()">設定を保存</button>
-<p class="muted" id="settingsResult"></p></div><div class="card"><h3>別端末と同期</h3>
-<p class="muted">Googleアカウントでログインするだけで、スマホとPCで同じデータが使えます。</p>
-<button class="primary" onclick="sbGoogleLogin()">Googleでログインして同期</button>
-<p class="muted" id="sbResult"></p>
-<details><summary class="muted">うまくいかないとき（詳細設定）</summary>
-<label>Supabase URL</label><input id="sbUrl" placeholder="https://xxxx.supabase.co">
-<label>anonキー</label><input id="sbKey" placeholder="eyJ...">
-<label>ログイン用メールアドレス</label><input id="sbEmail" type="email" placeholder="you@example.com">
-<div class="row"><button class="ghost" onclick="sbLogin()">メールでログインリンクを送る</button>
-<button class="ghost" onclick="sbPull()">クラウドから取得</button><button class="ghost" onclick="sbPush()">クラウドへ保存</button></div></details></div></section>
+<p class="muted" id="settingsResult"></p></div></section>
 </main>
 <nav><button class="on" onclick="tab('home',this)">ホーム</button><button onclick="tab('tasks',this)">課題</button><button onclick="tab('records',this)">記録</button><button onclick="tab('sync',this)">連携</button><button onclick="tab('settings',this)">設定</button></nav>
 
@@ -231,12 +232,12 @@ async function importClassroom(){
 
 // --- Supabase sync ---
 let sbSession=JSON.parse(localStorage.getItem("stp_sb_session")||"null");
-(function(){if(location.hash.includes("access_token")){const h=new URLSearchParams(location.hash.slice(1));sbSession={access_token:h.get("access_token"),refresh_token:h.get("refresh_token")};localStorage.setItem("stp_sb_session",JSON.stringify(sbSession));history.replaceState(null,"",location.pathname)}
+(function(){if(location.hash.includes("access_token")){const h=new URLSearchParams(location.hash.slice(1));sbSession={access_token:h.get("access_token"),refresh_token:h.get("refresh_token"),provider_token:h.get("provider_token")};localStorage.setItem("stp_sb_session",JSON.stringify(sbSession));history.replaceState(null,"",location.pathname)}
 $("sbUrl").value=localStorage.getItem("stp_sb_url")||"";$("sbKey").value=localStorage.getItem("stp_sb_key")||"";})();
 const SB_URL_DEFAULT="https://suejkrduwsbxjkyzcchq.supabase.co";
 const SB_ANON_DEFAULT="sb_publishable_JAtrDo4E3ZZe_fePZPJREA_q28NdZ_0";
 function sbGoogleLogin(){const{url,key}=sbCfg();if(!url||!key){$("sbResult").textContent="同期の準備中です。少し待ってからもう一度試してください。";return}
- location.href=url+"/auth/v1/authorize?provider=google&redirect_to="+encodeURIComponent(location.href.split("#")[0])}
+ location.href=url+"/auth/v1/authorize?provider=google&scopes="+encodeURIComponent("https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly")+"&redirect_to="+encodeURIComponent(location.href.split("#")[0])}
 function sbCfg(){const url=($("sbUrl").value.trim()||SB_URL_DEFAULT).replace(/\/$/,""),key=$("sbKey").value.trim()||SB_ANON_DEFAULT;localStorage.setItem("stp_sb_url",url);localStorage.setItem("stp_sb_key",key);return{url,key}}
 function sbUserId(){try{return JSON.parse(atob(sbSession.access_token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).sub}catch(e){return null}}
 async function sbLogin(){const{url,key}=sbCfg();const email=$("sbEmail").value.trim();if(!url||!key||!email){$("sbResult").textContent="URL・anonキー・メールを入れてください。";return}
@@ -252,7 +253,17 @@ async function sbPull(){const{url,key}=sbCfg();if(!url||!key||!sbSession){$("sbR
  if(r.ok&&rows[0]?.data){tasks=rows[0].data.tasks||[];plans=rows[0].data.plans||{};settings=rows[0].data.settings||{};localStorage.setItem(`stp_${profileId}_settings`,JSON.stringify(settings));save();applySettings();$("sbResult").textContent="クラウドから取得しました。"}
  else $("sbResult").textContent="クラウドにデータがまだありません。先に「クラウドへ保存」してください。"}
 let sbTimer=null;const _save=save;save=function(){_save();clearTimeout(sbTimer);sbTimer=setTimeout(()=>sbPush(true),1500)};
-if(sbSession&&localStorage.getItem("stp_sb_url"))setTimeout(()=>sbPull(),800);
+async function autoClassroom(){const tok=sbSession?.provider_token;if(!tok)return;
+ try{const cr=await fetch("https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=50",{headers:{Authorization:"Bearer "+tok}});
+ if(!cr.ok)return;const courses=(await cr.json()).courses||[];let added=0;
+ for(const c of courses){const wr=await fetch(`https://classroom.googleapis.com/v1/courses/${c.id}/courseWork?pageSize=50`,{headers:{Authorization:"Bearer "+tok}});
+  if(!wr.ok)continue;const works=(await wr.json()).courseWork||[];
+  for(const w of works){if(!w.dueDate)continue;const due=`${w.dueDate.year}-${String(w.dueDate.month).padStart(2,"0")}-${String(w.dueDate.day).padStart(2,"0")}`;
+   if(new Date(due)<new Date(Date.now()-864e5))continue;
+   if(tasks.some(t=>t.title===w.title&&t.due===due))continue;
+   tasks.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:w.title,cat:"大学の課題",due,est:60,progress:0,memo:c.name||"",done:false,source:"Classroom"});added++}}
+ if(added){save();$("sbResult").textContent=`Classroomから課題を${added}件自動で取り込みました。`}}catch(e){}}
+if(sbSession)setTimeout(async()=>{await sbPull().catch(()=>{});autoClassroom()},800);
 
 loadProfile();render();
 </script></body></html>
