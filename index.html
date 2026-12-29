@@ -38,8 +38,14 @@ nav button{flex:1;padding:14px;background:none;border:0;font-size:15px;cursor:po
  <button class="primary" onclick="openForm()">＋ 課題を登録</button><div style="height:12px"></div><div id="tasks"></div>
 </section>
 <section id="tab-records" class="hidden"><div class="card" id="records"></div></section>
+<section id="tab-sync" class="hidden"><div class="card"><h3>Classroom / LiveCampus 連携</h3>
+<p class="muted">このGitHub版は静的サイトのため、ClassroomやLiveCampusへ直接ログインして自動取得はできません。Muse版アプリが定期確認して取り込んだ課題を、ここに貼り付けて取り込めます。重複する課題は自動でスキップします。</p>
+<label>取り込みデータ（JSON、または「課題名 2027-01-10」の形式で1行ずつ）</label>
+<textarea id="importText" rows="8" placeholder='[{"title":"レポート","cat":"大学の課題","due":"2027-01-10T23:59","source":"Classroom"}]'></textarea>
+<button class="primary" onclick="importTasks()">ToDoに取り込む</button>
+<p class="muted" id="importResult"></p></div></section>
 </main>
-<nav><button class="on" onclick="tab('home',this)">ホーム</button><button onclick="tab('tasks',this)">課題</button><button onclick="tab('records',this)">記録</button></nav>
+<nav><button class="on" onclick="tab('home',this)">ホーム</button><button onclick="tab('tasks',this)">課題</button><button onclick="tab('records',this)">記録</button><button onclick="tab('sync',this)">連携</button></nav>
 
 <dialog id="dlg"><form method="dialog" id="form">
 <h3 id="formTitle">課題を登録</h3><input type="hidden" id="f_id">
@@ -62,7 +68,7 @@ let selMin=90;
 const $=id=>document.getElementById(id);
 const todayKey=()=>new Date().toLocaleDateString("sv-SE");
 function save(){localStorage.setItem("stp_tasks",JSON.stringify(tasks));localStorage.setItem("stp_plans",JSON.stringify(plans));render()}
-function tab(n,b){["home","tasks","records"].forEach(x=>$("tab-"+x).classList.toggle("hidden",x!==n));document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));b.classList.add("on");render()}
+function tab(n,b){["home","tasks","records","sync"].forEach(x=>$("tab-"+x).classList.toggle("hidden",x!==n));document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));b.classList.add("on");render()}
 function hoursLeft(t){return t.due?(new Date(t.due)-Date.now())/36e5:Infinity}
 function priority(t){const h=hoursLeft(t);if(h<=24)return{label:"最優先",cls:"urgent",score:100};if(h<=72)return{label:"高",cls:"high",score:75};if(h<=168)return{label:"中",cls:"",score:50};if(isFinite(h))return{label:"低",cls:"",score:25};return{label:"期日なし",cls:"",score:10}}
 function remaining(t){return Math.max(0,Math.round(t.est*(1-t.prog/100)))}
@@ -77,7 +83,7 @@ function render(){
  $("achieve").textContent=planned?Math.round(actual/planned*100)+"%":"0%";
  $("plan").innerHTML=plan.length?plan.map((i,idx)=>`<div class="item"><b>${i.start}〜${i.end}</b> ${i.title}<br><span class="badge">${i.cat}</span><span class="badge ${i.pcls}">${i.plabel}</span><span class="muted">目標${i.min}分</span>
  <div class="row" style="margin-top:8px;align-items:center"><label>実績（分）</label><input style="width:90px;margin:0" type="number" min="0" value="${i.actual||""}" onchange="setActual(${idx},this.value)"><button class="ghost" onclick="setActual(${idx},${i.min})">完了</button></div></div>${i.breakAfter?`<div class="item break">${i.end}〜${i.breakEnd} 休憩</div>`:""}`).join(""):'<p class="muted">まだ計画がありません。課題を登録して、勉強時間を選んで作成してください。</p>';
- $("tasks").innerHTML=tasks.length?[...tasks].sort((a,b)=>(a.done-b.done)||priority(b).score-priority(a).score||hoursLeft(a)-hoursLeft(b)).map(t=>{const p=priority(t);return`<div class="card" style="${t.done?"opacity:.55":""}"><b>${t.title}</b> <span class="badge">${t.cat}・${t.sub}</span><span class="badge ${p.cls}">${p.label}</span>
+ $("tasks").innerHTML=tasks.length?[...tasks].sort((a,b)=>(a.done-b.done)||priority(b).score-priority(a).score||hoursLeft(a)-hoursLeft(b)).map(t=>{const p=priority(t);return`<div class="card" style="${t.done?"opacity:.55":""}"><b>${t.title}</b> <span class="badge">${t.cat}・${t.sub}</span><span class="badge ${p.cls}">${p.label}</span>${t.source?`<span class="badge">${t.source}</span>`:""}
  <div class="muted">${fmtDue(t)}／必要 約${t.est}分（残り約${remaining(t)}分）／重要度${t.imp}</div>${t.memo?`<div class="muted">${t.memo}</div>`:""}
  <div class="progress"><i style="width:${t.prog}%"></i></div><div class="muted">進捗 ${t.prog}%</div>
  <div class="row"><button class="ghost" onclick="toggleDone('${t.id}')">${t.done?"未完了に戻す":"完了"}</button><button class="ghost" onclick="openForm('${t.id}')">編集</button><button class="ghost" onclick="delTask('${t.id}')">削除</button></div></div>`}).join(""):'<div class="card muted">課題がまだありません。</div>';
@@ -126,5 +132,18 @@ function delTask(id){if(confirm("この課題を削除しますか？")){tasks=t
 $("f_cat").innerHTML=Object.keys(CATS).map(c=>`<option>${c}</option>`).join("");$("f_cat").onchange=fillSub;fillSub();
 $("timeChips").innerHTML=[30,45,60,90,120,150,180].map(m=>`<button class="chip ${m===selMin?"on":""}" onclick="selMin=${m};document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));this.classList.add('on');customMin.value=''">${m}分</button>`).join("");
 const now=new Date();now.setMinutes(Math.ceil(now.getMinutes()/15)*15);$("startTime").value=now.toTimeString().slice(0,5);
+function importTasks(){
+ const raw=$("importText").value.trim(); if(!raw)return;
+ let items=[];
+ try{const j=JSON.parse(raw); items=Array.isArray(j)?j:(j.tasks||[])}
+ catch(e){items=raw.split("\n").filter(Boolean).map(line=>{const m=line.match(/(\d{4}-\d{2}-\d{2})/);return{title:line.replace(m?m[0]:"","").trim(),due:m?m[0]+"T23:59":"",source:"取り込み"}})}
+ let added=0,skipped=0;
+ for(const it of items){ if(!it.title)continue;
+  const due=it.due||it.deadline||"";
+  if(tasks.some(t=>t.title===it.title&&(t.due||"").slice(0,10)===(due||"").slice(0,10))){skipped++;continue}
+  tasks.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:it.title,cat:CATS[it.cat]?it.cat:"大学の課題",sub:it.sub||"授業課題",due,est:+it.est||60,prog:+it.prog||0,imp:+it.imp||3,memo:it.memo||"",source:it.source||"取り込み",done:false});added++}
+ $("importResult").textContent=`${added}件追加、${skipped}件は重複のためスキップしました。`;
+ save();
+}
 render();
 </script></body></html>
