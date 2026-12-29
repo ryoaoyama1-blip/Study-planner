@@ -75,7 +75,14 @@ nav button{flex:1;padding:14px;background:none;border:0;font-size:15px;cursor:po
 <label>デフォルトの勉強時間（分）</label><select id="setDefaultMin"><option>30</option><option>45</option><option>60</option><option selected>90</option><option>120</option><option>150</option><option>180</option></select>
 <label>休憩の長さ</label><select id="setBreak"><option value="short">短め（5分）</option><option value="normal" selected>標準（5〜10分）</option><option value="long">長め（10〜15分）</option></select>
 <button class="primary" onclick="saveSettings()">設定を保存</button>
-<p class="muted" id="settingsResult"></p></div></section>
+<p class="muted" id="settingsResult"></p></div><div class="card"><h3>別端末と同期（Supabase）</h3>
+<p class="muted">無料のSupabaseプロジェクトを1つ作ると、スマホとPCで同じデータを同期できます。手順とSQLはリポジトリの SUPABASE_SETUP.md にあります。URLとanonキーはこのブラウザ内にだけ保存されます。</p>
+<label>Supabase URL</label><input id="sbUrl" placeholder="https://xxxx.supabase.co">
+<label>anonキー</label><input id="sbKey" placeholder="eyJ...">
+<label>ログイン用メールアドレス</label><input id="sbEmail" type="email" placeholder="you@example.com">
+<div class="row"><button class="primary" onclick="sbLogin()">メールでログインリンクを送る</button></div>
+<div class="row" style="margin-top:10px"><button class="ghost" onclick="sbPull()">クラウドから取得</button><button class="ghost" onclick="sbPush()">クラウドへ保存</button></div>
+<p class="muted" id="sbResult"></p></div></section>
 </main>
 <nav><button class="on" onclick="tab('home',this)">ホーム</button><button onclick="tab('tasks',this)">課題</button><button onclick="tab('records',this)">記録</button><button onclick="tab('sync',this)">連携</button><button onclick="tab('settings',this)">設定</button></nav>
 
@@ -219,5 +226,27 @@ async function importClassroom(){
   $("classroomResult").textContent=`Classroomから${items.length}件取得しました。`;
  }catch(e){$("classroomResult").textContent="取り込みに失敗しました: "+e.message}
 }
+
+// --- Supabase sync ---
+let sbSession=JSON.parse(localStorage.getItem("stp_sb_session")||"null");
+(function(){if(location.hash.includes("access_token")){const h=new URLSearchParams(location.hash.slice(1));sbSession={access_token:h.get("access_token"),refresh_token:h.get("refresh_token")};localStorage.setItem("stp_sb_session",JSON.stringify(sbSession));history.replaceState(null,"",location.pathname)}
+$("sbUrl").value=localStorage.getItem("stp_sb_url")||"";$("sbKey").value=localStorage.getItem("stp_sb_key")||"";})();
+function sbCfg(){const url=$("sbUrl").value.trim().replace(/\/$/,""),key=$("sbKey").value.trim();localStorage.setItem("stp_sb_url",url);localStorage.setItem("stp_sb_key",key);return{url,key}}
+function sbUserId(){try{return JSON.parse(atob(sbSession.access_token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).sub}catch(e){return null}}
+async function sbLogin(){const{url,key}=sbCfg();const email=$("sbEmail").value.trim();if(!url||!key||!email){$("sbResult").textContent="URL・anonキー・メールを入れてください。";return}
+ const r=await fetch(url+"/auth/v1/otp",{method:"POST",headers:{apikey:key,"Content-Type":"application/json"},body:JSON.stringify({email,create_user:true,options:{email_redirect_to:location.href.split("#")[0]}})});
+ $("sbResult").textContent=r.ok?"ログインリンクをメールに送りました。リンクを開くとこのページに戻って同期できます。":"送信に失敗しました（"+r.status+"）。SupabaseのRedirect URLsにこのサイトのURLを追加してください。"}
+async function sbPush(silent){const{url,key}=sbCfg();if(!url||!key||!sbSession)return;
+ const body={user_id:sbUserId(),data:{tasks,plans,settings,profileId,updatedAt:Date.now()},updated_at:new Date().toISOString()};
+ const r=await fetch(url+"/rest/v1/user_data",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+sbSession.access_token,"Content-Type":"application/json",Prefer:"resolution=merge-duplicates"},body:JSON.stringify(body)});
+ if(!silent)$("sbResult").textContent=r.ok?"クラウドへ保存しました。":"保存に失敗しました（"+r.status+"）。テーブルとRLSポリシーを確認してください。"}
+async function sbPull(){const{url,key}=sbCfg();if(!url||!key||!sbSession){$("sbResult").textContent="先にメールログインしてください。";return}
+ const r=await fetch(url+"/rest/v1/user_data?user_id=eq."+sbUserId()+"&select=data",{headers:{apikey:key,Authorization:"Bearer "+sbSession.access_token}});
+ const rows=await r.json().catch(()=>[]);
+ if(r.ok&&rows[0]?.data){tasks=rows[0].data.tasks||[];plans=rows[0].data.plans||{};settings=rows[0].data.settings||{};localStorage.setItem(`stp_${profileId}_settings`,JSON.stringify(settings));save();applySettings();$("sbResult").textContent="クラウドから取得しました。"}
+ else $("sbResult").textContent="クラウドにデータがまだありません。先に「クラウドへ保存」してください。"}
+let sbTimer=null;const _save=save;save=function(){_save();clearTimeout(sbTimer);sbTimer=setTimeout(()=>sbPush(true),1500)};
+if(sbSession&&localStorage.getItem("stp_sb_url"))setTimeout(()=>sbPull(),800);
+
 loadProfile();render();
 </script></body></html>
