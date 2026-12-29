@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>学習時間自動配分アプリ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:#f7f8fa;color:#1c2430}
+header{background:#fff;padding:16px;border-bottom:1px solid #e6e9ee;position:sticky;top:0;z-index:5}
+h1{font-size:19px;margin:0}main{max-width:720px;margin:auto;padding:16px 14px 90px}
+.card{background:#fff;border:1px solid #e6e9ee;border-radius:16px;padding:16px;margin-bottom:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap}.chip{border:1px solid #d7dde6;background:#fff;border-radius:999px;padding:9px 14px;cursor:pointer}
+.chip.on{background:#2563eb;color:#fff;border-color:#2563eb}
+button.primary{background:#2563eb;color:#fff;border:0;border-radius:12px;padding:14px;width:100%;font-size:16px;font-weight:700;cursor:pointer}
+button.ghost{background:#fff;border:1px solid #d7dde6;border-radius:10px;padding:8px 12px;cursor:pointer}
+input,select,textarea{width:100%;padding:11px;border:1px solid #d7dde6;border-radius:10px;margin:4px 0 12px;font-size:16px;background:#fff}
+label{font-size:13px;color:#5b6776;font-weight:600}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #e6e9ee;display:flex}
+nav button{flex:1;padding:14px;background:none;border:0;font-size:15px;cursor:pointer}nav button.on{color:#2563eb;font-weight:700}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:12px;margin-right:6px}
+.badge.urgent{background:#fee2e2;color:#991b1b}.badge.high{background:#ffedd5;color:#9a3412}
+.muted{color:#667085;font-size:13px}.big{font-size:28px;font-weight:800}
+.item{border-left:4px solid #2563eb;padding:10px 12px;background:#f8fafc;border-radius:10px;margin:10px 0}
+.item.break{border-color:#94a3b8;color:#64748b}
+.progress{height:8px;background:#e5e7eb;border-radius:99px;overflow:hidden}.progress i{display:block;height:100%;background:#2563eb}
+.hidden{display:none}dialog{border:0;border-radius:16px;width:min(94vw,560px);max-height:92vh;overflow:auto}
+.bar{display:flex;align-items:end;gap:6px;height:110px}.bar div{flex:1;background:#93c5fd;border-radius:6px 6px 0 0;min-height:3px;position:relative}
+</style></head><body>
+<header><h1>学習時間自動配分</h1><div class="muted" id="today"></div></header>
+<main>
+<section id="tab-home">
+ <div class="card"><div class="row" style="justify-content:space-between"><div>未完了課題<div class="big" id="openCount">0</div></div><div>直近の期限<div id="nextDue">—</div></div><div>今日の達成率<div class="big" id="achieve">0%</div></div></div></div>
+ <div class="card"><h3>今日勉強できる時間</h3><div class="row" id="timeChips"></div>
+ <label>自由入力（分）</label><input id="customMin" type="number" min="5" step="5" placeholder="例：75">
+ <label>開始時刻</label><input id="startTime" type="time">
+ <button class="primary" onclick="generate()">今日の学習計画を作成</button>
+ <p class="muted">優先度は期日までの残り時間で自動判定します（24時間以内＝最優先、3日以内＝高、7日以内＝中）。大学課題を最優先し、英語の継続枠を確保します。</p></div>
+ <div class="card"><h3>今日の学習計画</h3><div id="plan"></div></div>
+</section>
+<section id="tab-tasks" class="hidden">
+ <button class="primary" onclick="openForm()">＋ 課題を登録</button><div style="height:12px"></div><div id="tasks"></div>
+</section>
+<section id="tab-records" class="hidden"><div class="card" id="records"></div></section>
+</main>
+<nav><button class="on" onclick="tab('home',this)">ホーム</button><button onclick="tab('tasks',this)">課題</button><button onclick="tab('records',this)">記録</button></nav>
+
+<dialog id="dlg"><form method="dialog" id="form">
+<h3 id="formTitle">課題を登録</h3><input type="hidden" id="f_id">
+<label>課題名</label><input id="f_title" required>
+<label>カテゴリー</label><select id="f_cat"></select>
+<label>種類</label><select id="f_sub"></select>
+<label>提出期限・試験日</label><input id="f_due" type="datetime-local">
+<label>推定必要時間（分）</label><input id="f_est" type="number" min="5" step="5" value="60">
+<label>現在の進捗率（%）</label><input id="f_prog" type="range" min="0" max="100" value="0" oninput="progVal.textContent=this.value+'%'"><span id="progVal">0%</span>
+<label>重要度（1〜5）</label><select id="f_imp"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+<label>メモ</label><textarea id="f_memo"></textarea>
+<div class="row"><button class="primary" type="button" onclick="saveTask()">保存</button><button class="ghost" type="button" onclick="dlg.close()">キャンセル</button></div>
+</form></dialog>
+
+<script>
+const CATS={"大学の課題":["レポート","授業課題","試験勉強","授業の予習・復習"],"英語":["英検準1級","単語","長文読解","リスニング","ライティング"],"教員採用試験":["教職教養","一般教養","専門教科","教育法規","面接・論作文"],"大学院入試":["専門科目","英語","研究方法","統計学","研究計画書"]};
+let tasks=JSON.parse(localStorage.getItem("stp_tasks")||"[]");
+let plans=JSON.parse(localStorage.getItem("stp_plans")||"{}");
+let selMin=90;
+const $=id=>document.getElementById(id);
+const todayKey=()=>new Date().toLocaleDateString("sv-SE");
+function save(){localStorage.setItem("stp_tasks",JSON.stringify(tasks));localStorage.setItem("stp_plans",JSON.stringify(plans));render()}
+function tab(n,b){["home","tasks","records"].forEach(x=>$("tab-"+x).classList.toggle("hidden",x!==n));document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));b.classList.add("on");render()}
+function hoursLeft(t){return t.due?(new Date(t.due)-Date.now())/36e5:Infinity}
+function priority(t){const h=hoursLeft(t);if(h<=24)return{label:"最優先",cls:"urgent",score:100};if(h<=72)return{label:"高",cls:"high",score:75};if(h<=168)return{label:"中",cls:"",score:50};if(isFinite(h))return{label:"低",cls:"",score:25};return{label:"期日なし",cls:"",score:10}}
+function remaining(t){return Math.max(0,Math.round(t.est*(1-t.prog/100)))}
+function fmtDue(t){if(!t.due)return"期日なし";const h=hoursLeft(t);const d=new Date(t.due);const s=d.toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+ return h<0?`${s}（期限超過）`:h<24?`${s}（あと${Math.max(1,Math.round(h))}時間）`:`${s}（あと${Math.ceil(h/24)}日）`}
+function render(){
+ $("today").textContent=new Date().toLocaleDateString("ja-JP",{year:"numeric",month:"long",day:"numeric",weekday:"short"});
+ const open=tasks.filter(t=>!t.done);$("openCount").textContent=open.length;
+ const sorted=[...open].filter(t=>t.due).sort((a,b)=>new Date(a.due)-new Date(b.due));
+ $("nextDue").innerHTML=sorted[0]?`${sorted[0].title}<br><span class="muted">${fmtDue(sorted[0])}</span>`:"—";
+ const plan=plans[todayKey()]||[];const planned=plan.reduce((s,i)=>s+i.min,0),actual=plan.reduce((s,i)=>s+(+i.actual||0),0);
+ $("achieve").textContent=planned?Math.round(actual/planned*100)+"%":"0%";
+ $("plan").innerHTML=plan.length?plan.map((i,idx)=>`<div class="item"><b>${i.start}〜${i.end}</b> ${i.title}<br><span class="badge">${i.cat}</span><span class="badge ${i.pcls}">${i.plabel}</span><span class="muted">目標${i.min}分</span>
+ <div class="row" style="margin-top:8px;align-items:center"><label>実績（分）</label><input style="width:90px;margin:0" type="number" min="0" value="${i.actual||""}" onchange="setActual(${idx},this.value)"><button class="ghost" onclick="setActual(${idx},${i.min})">完了</button></div></div>${i.breakAfter?`<div class="item break">${i.end}〜${i.breakEnd} 休憩</div>`:""}`).join(""):'<p class="muted">まだ計画がありません。課題を登録して、勉強時間を選んで作成してください。</p>';
+ $("tasks").innerHTML=tasks.length?[...tasks].sort((a,b)=>(a.done-b.done)||priority(b).score-priority(a).score||hoursLeft(a)-hoursLeft(b)).map(t=>{const p=priority(t);return`<div class="card" style="${t.done?"opacity:.55":""}"><b>${t.title}</b> <span class="badge">${t.cat}・${t.sub}</span><span class="badge ${p.cls}">${p.label}</span>
+ <div class="muted">${fmtDue(t)}／必要 約${t.est}分（残り約${remaining(t)}分）／重要度${t.imp}</div>${t.memo?`<div class="muted">${t.memo}</div>`:""}
+ <div class="progress"><i style="width:${t.prog}%"></i></div><div class="muted">進捗 ${t.prog}%</div>
+ <div class="row"><button class="ghost" onclick="toggleDone('${t.id}')">${t.done?"未完了に戻す":"完了"}</button><button class="ghost" onclick="openForm('${t.id}')">編集</button><button class="ghost" onclick="delTask('${t.id}')">削除</button></div></div>`}).join(""):'<div class="card muted">課題がまだありません。</div>';
+ // records
+ const days=Object.entries(plans).sort().reverse();const tot=days.reduce((s,[,p])=>s+p.reduce((a,i)=>a+(+i.actual||0),0),0);
+ const week=days.filter(([d])=>(Date.now()-new Date(d))/864e5<7);
+ const month=days.filter(([d])=>d.startsWith(todayKey().slice(0,7)));
+ const sum=a=>a.reduce((s,[,p])=>s+p.reduce((x,i)=>x+(+i.actual||0),0),0);
+ $("records").innerHTML=`<h3>学習記録</h3><p>累計 <b>${tot}分</b>／直近7日 <b>${sum(week)}分</b>／今月 <b>${sum(month)}分</b></p>
+ <div class="bar">${[...Array(7)].map((_,i)=>{const d=new Date(Date.now()-(6-i)*864e5).toLocaleDateString("sv-SE");const v=(plans[d]||[]).reduce((s,x)=>s+(+x.actual||0),0);return`<div style="height:${Math.max(3,Math.min(100,v))}%" title="${d} ${v}分"></div>`}).join("")}</div><p class="muted">直近7日の実績（分）</p>`+
+ days.map(([d,p])=>{const pl=p.reduce((s,i)=>s+i.min,0),ac=p.reduce((s,i)=>s+(+i.actual||0),0);return`<div class="item"><b>${d}</b> 計画${pl}分／実績${ac}分／達成率${pl?Math.round(ac/pl*100):0}%<br><span class="muted">${p.map(i=>i.title).join("、")}</span></div>`}).join("");
+}
+function generate(){
+ const total=+$("customMin").value||selMin;const open=tasks.filter(t=>!t.done&&remaining(t)>0);
+ if(!open.length){alert("未完了の課題を先に登録してください");return}
+ const catW={"大学の課題":35,"英語":18,"教員採用試験":6,"大学院入試":6};
+ let scored=open.map(t=>({...t,score:priority(t).score+catW[t.cat]+t.imp*3+Math.min(15,remaining(t)/12)+(100-t.prog)/10})).sort((a,b)=>b.score-a.score);
+ // 英語の継続枠：最優先の大学課題で埋まる場合を除き、英語が上位に無ければ1件入れる
+ let picked=scored.slice(0,total<=45?2:total<=90?3:4);
+ const eng=scored.find(t=>t.cat==="英語");
+ if(eng&&!picked.includes(eng)&&total>=45&&!picked.some(t=>t.cat==="大学の課題"&&hoursLeft(t)<=24))picked[picked.length-1]=eng;
+ const scoreSum=picked.reduce((s,t)=>s+t.score,0);let alloc=picked.map(t=>Math.min(remaining(t),Math.max(10,Math.round(total*t.score/scoreSum/5)*5)));
+ // 合計を total に近づける
+ let diff=total-alloc.reduce((a,b)=>a+b,0),i=0;
+ while(diff!==0&&i<200){const idx=i%alloc.length;const step=diff>0?5:-5;
+  if(diff>0&&alloc[idx]+5<=remaining(picked[idx])){alloc[idx]+=5;diff-=5}
+  else if(diff<0&&alloc[idx]>10){alloc[idx]-=5;diff+=5}
+  i++;if(i>100&&diff>0)break}
+ const [hh,mm]=($("startTime").value||"18:00").split(":").map(Number);let cur=hh*60+mm;
+ const fmt=m=>String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+ const old=plans[todayKey()]||[];
+ plans[todayKey()]=picked.map((t,idx)=>{const start=cur;cur+=alloc[idx];const br=idx<picked.length-1?(alloc[idx]>=40?10:5):0;const item={taskId:t.id,title:t.title,cat:t.cat,min:alloc[idx],start:fmt(start),end:fmt(cur),plabel:priority(t).label,pcls:priority(t).cls,breakAfter:br,breakEnd:fmt(cur+br),actual:(old.find(o=>o.taskId===t.id)||{}).actual||0};cur+=br;return item});
+ save();
+}
+function setActual(idx,v){const p=plans[todayKey()];p[idx].actual=+v||0;const t=tasks.find(x=>x.id===p[idx].taskId);
+ if(t&&t.est>0){t.prog=Math.min(100,Math.round(t.prog+p[idx].actual/t.est*100));if(t.prog>=100)t.done=true}save()}
+function openForm(id){const t=tasks.find(x=>x.id===id);$("formTitle").textContent=t?"課題を編集":"課題を登録";
+ $("f_id").value=t?.id||"";$("f_title").value=t?.title||"";$("f_cat").value=t?.cat||"大学の課題";fillSub();$("f_sub").value=t?.sub||CATS[$("f_cat").value][0];
+ $("f_due").value=t?.due||"";$("f_est").value=t?.est||60;$("f_prog").value=t?.prog||0;progVal.textContent=($("f_prog").value)+"%";$("f_imp").value=t?.imp||3;$("f_memo").value=t?.memo||"";dlg.showModal()}
+function fillSub(){$("f_sub").innerHTML=CATS[$("f_cat").value].map(s=>`<option>${s}</option>`).join("")}
+function saveTask(){if(!$("f_title").value.trim())return;const id=$("f_id").value||Date.now().toString(36);
+ const data={id,title:$("f_title").value.trim(),cat:$("f_cat").value,sub:$("f_sub").value,due:$("f_due").value,est:+$("f_est").value||60,prog:+$("f_prog").value,imp:+$("f_imp").value,memo:$("f_memo").value,done:+$("f_prog").value>=100};
+ const i=tasks.findIndex(t=>t.id===id);i>=0?tasks[i]={...tasks[i],...data}:tasks.push(data);dlg.close();save()}
+function toggleDone(id){const t=tasks.find(x=>x.id===id);t.done=!t.done;if(t.done)t.prog=100;save()}
+function delTask(id){if(confirm("この課題を削除しますか？")){tasks=tasks.filter(t=>t.id!==id);save()}}
+$("f_cat").innerHTML=Object.keys(CATS).map(c=>`<option>${c}</option>`).join("");$("f_cat").onchange=fillSub;fillSub();
+$("timeChips").innerHTML=[30,45,60,90,120,150,180].map(m=>`<button class="chip ${m===selMin?"on":""}" onclick="selMin=${m};document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));this.classList.add('on');customMin.value=''">${m}分</button>`).join("");
+const now=new Date();now.setMinutes(Math.ceil(now.getMinutes()/15)*15);$("startTime").value=now.toTimeString().slice(0,5);
+render();
+</script></body></html>
