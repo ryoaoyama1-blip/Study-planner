@@ -75,14 +75,16 @@ nav button{flex:1;padding:14px;background:none;border:0;font-size:15px;cursor:po
 <label>デフォルトの勉強時間（分）</label><select id="setDefaultMin"><option>30</option><option>45</option><option>60</option><option selected>90</option><option>120</option><option>150</option><option>180</option></select>
 <label>休憩の長さ</label><select id="setBreak"><option value="short">短め（5分）</option><option value="normal" selected>標準（5〜10分）</option><option value="long">長め（10〜15分）</option></select>
 <button class="primary" onclick="saveSettings()">設定を保存</button>
-<p class="muted" id="settingsResult"></p></div><div class="card"><h3>別端末と同期（Supabase）</h3>
-<p class="muted">無料のSupabaseプロジェクトを1つ作ると、スマホとPCで同じデータを同期できます。手順とSQLはリポジトリの SUPABASE_SETUP.md にあります。URLとanonキーはこのブラウザ内にだけ保存されます。</p>
+<p class="muted" id="settingsResult"></p></div><div class="card"><h3>別端末と同期</h3>
+<p class="muted">Googleアカウントでログインするだけで、スマホとPCで同じデータが使えます。</p>
+<button class="primary" onclick="sbGoogleLogin()">Googleでログインして同期</button>
+<p class="muted" id="sbResult"></p>
+<details><summary class="muted">うまくいかないとき（詳細設定）</summary>
 <label>Supabase URL</label><input id="sbUrl" placeholder="https://xxxx.supabase.co">
 <label>anonキー</label><input id="sbKey" placeholder="eyJ...">
 <label>ログイン用メールアドレス</label><input id="sbEmail" type="email" placeholder="you@example.com">
-<div class="row"><button class="primary" onclick="sbLogin()">メールでログインリンクを送る</button></div>
-<div class="row" style="margin-top:10px"><button class="ghost" onclick="sbPull()">クラウドから取得</button><button class="ghost" onclick="sbPush()">クラウドへ保存</button></div>
-<p class="muted" id="sbResult"></p></div></section>
+<div class="row"><button class="ghost" onclick="sbLogin()">メールでログインリンクを送る</button>
+<button class="ghost" onclick="sbPull()">クラウドから取得</button><button class="ghost" onclick="sbPush()">クラウドへ保存</button></div></details></div></section>
 </main>
 <nav><button class="on" onclick="tab('home',this)">ホーム</button><button onclick="tab('tasks',this)">課題</button><button onclick="tab('records',this)">記録</button><button onclick="tab('sync',this)">連携</button><button onclick="tab('settings',this)">設定</button></nav>
 
@@ -231,7 +233,11 @@ async function importClassroom(){
 let sbSession=JSON.parse(localStorage.getItem("stp_sb_session")||"null");
 (function(){if(location.hash.includes("access_token")){const h=new URLSearchParams(location.hash.slice(1));sbSession={access_token:h.get("access_token"),refresh_token:h.get("refresh_token")};localStorage.setItem("stp_sb_session",JSON.stringify(sbSession));history.replaceState(null,"",location.pathname)}
 $("sbUrl").value=localStorage.getItem("stp_sb_url")||"";$("sbKey").value=localStorage.getItem("stp_sb_key")||"";})();
-function sbCfg(){const url=$("sbUrl").value.trim().replace(/\/$/,""),key=$("sbKey").value.trim();localStorage.setItem("stp_sb_url",url);localStorage.setItem("stp_sb_key",key);return{url,key}}
+const SB_URL_DEFAULT="https://suejkrduwsbxjkyzcchq.supabase.co";
+const SB_ANON_DEFAULT="sb_publishable_JAtrDo4E3ZZe_fePZPJREA_q28NdZ_0";
+function sbGoogleLogin(){const{url,key}=sbCfg();if(!url||!key){$("sbResult").textContent="同期の準備中です。少し待ってからもう一度試してください。";return}
+ location.href=url+"/auth/v1/authorize?provider=google&redirect_to="+encodeURIComponent(location.href.split("#")[0])}
+function sbCfg(){const url=($("sbUrl").value.trim()||SB_URL_DEFAULT).replace(/\/$/,""),key=$("sbKey").value.trim()||SB_ANON_DEFAULT;localStorage.setItem("stp_sb_url",url);localStorage.setItem("stp_sb_key",key);return{url,key}}
 function sbUserId(){try{return JSON.parse(atob(sbSession.access_token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).sub}catch(e){return null}}
 async function sbLogin(){const{url,key}=sbCfg();const email=$("sbEmail").value.trim();if(!url||!key||!email){$("sbResult").textContent="URL・anonキー・メールを入れてください。";return}
  const r=await fetch(url+"/auth/v1/otp",{method:"POST",headers:{apikey:key,"Content-Type":"application/json"},body:JSON.stringify({email,create_user:true,options:{email_redirect_to:location.href.split("#")[0]}})});
