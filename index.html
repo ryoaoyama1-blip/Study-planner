@@ -38,8 +38,25 @@ nav button{flex:1;padding:14px;background:none;border:0;font-size:15px;cursor:po
  <button class="primary" onclick="openForm()">＋ 課題を登録</button><div style="height:12px"></div><div id="tasks"></div>
 </section>
 <section id="tab-records" class="hidden"><div class="card" id="records"></div></section>
-<section id="tab-sync" class="hidden"><div class="card"><h3>Classroom / LiveCampus 連携</h3>
-<p class="muted">このGitHub版は静的サイトのため、ClassroomやLiveCampusへ直接ログインして自動取得はできません。Muse版アプリが定期確認して取り込んだ課題を、ここに貼り付けて取り込めます。重複する課題は自動でスキップします。</p>
+<section id="tab-sync" class="hidden">
+<div class="card"><h3>Google Classroom 連携</h3>
+<p class="muted">自分のGoogleアカウントでログインして、Classroomの課題を直接取り込みます（読み取り専用）。初回だけ、Google CloudでOAuthクライアントIDを作ってここに貼る必要があります。作り方は下の手順を見てください。クライアントIDはこのブラウザ内にだけ保存されます。</p>
+<label>OAuthクライアントID</label><input id="gClientId" placeholder="xxxx.apps.googleusercontent.com">
+<button class="primary" onclick="importClassroom()">Googleでログインして課題を取り込む</button>
+<p class="muted" id="classroomResult"></p>
+<details><summary>初回セットアップ手順</summary><ol class="muted">
+<li>Google Cloud Consoleでプロジェクトを作成し、Google Classroom APIを有効化</li>
+<li>OAuth同意画面を設定（外部／テストユーザーに自分の大学メールを追加）</li>
+<li>認証情報で「OAuthクライアントID（ウェブアプリケーション）」を作成し、承認済みJavaScript生成元に <b>https://ryoaoyama1-blip.github.io</b> を追加</li>
+<li>発行されたクライアントIDを上の欄に貼る</li></ol></details></div>
+<div class="card"><h3>LiveCampus 連携</h3>
+<p class="muted">LiveCampusには外部から読めるAPIがなく、別サイトからログインして中身を読むことはブラウザの仕組み上できません。代わりに、LiveCampusのページ上で動くブックマークレットを用意しました。</p>
+<ol class="muted"><li>下のリンクをブックマークバーへドラッグ（スマホはブックマークに保存してURLを置き換え）</li>
+<li>LiveCampusにログインして課題一覧のページを開く</li>
+<li>ブックマークレットを実行すると課題データがコピーされる</li>
+<li>このページ下の取り込み欄に貼り付ける</li></ol>
+<p><a id="bookmarklet" href="#">LiveCampus課題を取り込む</a></p></div>
+<div class="card"><h3>取り込み</h3>
 <label>取り込みデータ（JSON、または「課題名 2027-01-10」の形式で1行ずつ）</label>
 <textarea id="importText" rows="8" placeholder='[{"title":"レポート","cat":"大学の課題","due":"2027-01-10T23:59","source":"Classroom"}]'></textarea>
 <button class="primary" onclick="importTasks()">ToDoに取り込む</button>
@@ -144,6 +161,28 @@ function importTasks(){
   tasks.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:it.title,cat:CATS[it.cat]?it.cat:"大学の課題",sub:it.sub||"授業課題",due,est:+it.est||60,prog:+it.prog||0,imp:+it.imp||3,memo:it.memo||"",source:it.source||"取り込み",done:false});added++}
  $("importResult").textContent=`${added}件追加、${skipped}件は重複のためスキップしました。`;
  save();
+}
+
+$("gClientId").value=localStorage.getItem("stp_gcid")||"";
+(function(){const code=`javascript:(function(){var t=document.body.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean);var out=[];for(var i=0;i<t.length;i++){var m=t[i].match(/(20\\d{2})[\\/\\-年](\\d{1,2})[\\/\\-月](\\d{1,2})/);if(m&&(t[i].indexOf('期限')>=0||t[i].indexOf('締切')>=0||t[i].indexOf('提出')>=0)){var title=t[i-1]&&t[i-1].length>2?t[i-1]:t[i];out.push({title:title,cat:'大学の課題',due:m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2)+'T23:59',source:'LiveCampus'})}}var j=JSON.stringify(out);if(navigator.clipboard){navigator.clipboard.writeText(j)}prompt(out.length+'件コピーしました。学習アプリの連携タブに貼り付けてください',j)})()`;
+$("bookmarklet").href=code})();
+async function importClassroom(){
+ const cid=$("gClientId").value.trim(); if(!cid){$("classroomResult").textContent="先にクライアントIDを貼ってください。";return}
+ localStorage.setItem("stp_gcid",cid);
+ $("classroomResult").textContent="Googleログインを開いています…";
+ await new Promise((res,rej)=>{if(window.google?.accounts?.oauth2)return res();const sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});
+ const token=await new Promise((res,rej)=>{const tc=google.accounts.oauth2.initTokenClient({client_id:cid,scope:"https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly",callback:r=>r.access_token?res(r.access_token):rej(new Error(r.error||"login failed"))});tc.requestAccessToken()});
+ const api=async u=>{const r=await fetch(u,{headers:{Authorization:"Bearer "+token}});if(!r.ok)throw new Error("Classroom API "+r.status);return r.json()};
+ try{
+  const courses=(await api("https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=50")).courses||[];
+  let items=[];
+  for(const c of courses){const cw=(await api(`https://classroom.googleapis.com/v1/courses/${c.id}/courseWork?pageSize=50&orderBy=dueDate desc`)).courseWork||[];
+   for(const w of cw){let due="";if(w.dueDate)due=`${w.dueDate.year}-${String(w.dueDate.month).padStart(2,"0")}-${String(w.dueDate.day).padStart(2,"0")}T${String(w.dueTime?.hours??23).padStart(2,"0")}:${String(w.dueTime?.minutes??59).padStart(2,"0")}`;
+    if(due&&new Date(due)<Date.now()-864e5)continue;
+    items.push({title:`${c.name}：${w.title}`,cat:"大学の課題",sub:"授業課題",due,source:"Classroom",memo:w.alternateLink||""})}}
+  $("importText").value=JSON.stringify(items,null,1);importTasks();
+  $("classroomResult").textContent=`Classroomから${items.length}件取得しました。`;
+ }catch(e){$("classroomResult").textContent="取り込みに失敗しました: "+e.message}
 }
 render();
 </script></body></html>

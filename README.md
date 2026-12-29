@@ -11,3 +11,5 @@
 
 元の開発プロンプトは [PROMPT.md](PROMPT.md) にあります。
 - 連携タブ：Classroom / LiveCampus から取り込んだ課題データ（JSONまたはテキスト）を貼り付けてToDoへ取り込み（重複は自動スキップ）。静的サイトのため直接ログインによる自動取得は行いません
+- Google Classroom連携：自分のOAuthクライアントIDを設定すると、サイト上でGoogleログインして課題を直接取り込み（読み取り専用）
+- LiveCampus連携：APIがないため、LiveCampusページ上で実行するブックマークレットで課題データをコピーして取り込み
